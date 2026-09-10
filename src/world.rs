@@ -1,13 +1,14 @@
 use anyhow::{Result};
 use glam::{Mat4, Vec3};
 use nohash_hasher::NoHashHasher;
+use noise::NoiseFn;
 use rayon::{ThreadPool, ThreadPoolBuilder};
 use sdl3::gpu::{
     BufferBinding, CommandBuffer, CopyPass, Device, RenderPass,
 };
 use std::{cmp::{Ordering, Reverse}, collections::{BinaryHeap, HashMap}, hash::BuildHasherDefault, sync::{Arc, mpsc}};
 
-use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord}, chunk_render::{ChunkRender, Vertex, generate_mesh}, toroid::ToroidNoise};
+use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord, DEVI_WORLD_HEIGHT, HALF_WORLD_HEIGHT}, chunk_render::{ChunkRender, Vertex, generate_mesh}, toroid::ToroidNoise};
 
 #[derive(Debug, Eq, PartialEq)]
 struct DistantChunk {
@@ -31,7 +32,7 @@ pub struct World {
     height_noise: Arc<ToroidNoise>,
     biome_noise: Arc<ToroidNoise>,
     size: i32,
-    origin: ChunkCoord, // chunk the player is currently considered inside of
+    pub origin: ChunkCoord, // chunk the player is currently considered inside of
     chunks: HashMap<u64, Arc<Chunk>, BuildHasherDefault<NoHashHasher<u64>>>,
     chunk_renders: HashMap<u64, ChunkRender, BuildHasherDefault<NoHashHasher<u64>>>,
     chunks_to_load: BinaryHeap<Reverse<DistantChunk>>,
@@ -46,11 +47,13 @@ impl World {
     pub fn new(seed: u32, size: f64, threads: usize) -> Self {
         let (chunk_tx, chunk_rx) = mpsc::channel();
         let (render_tx, render_rx) = mpsc::channel();
+        let height_noise =  Arc::new(ToroidNoise::new(seed, size * CHUNK_DIMF64));
+        let height = HALF_WORLD_HEIGHT + ((1. + height_noise.get([0., 0.])) * DEVI_WORLD_HEIGHT).ceil();
         World {
-            height_noise: Arc::new(ToroidNoise::new(seed, size * CHUNK_DIMF64)),
+            height_noise,
             biome_noise: Arc::new(ToroidNoise::new(seed+1, size * CHUNK_DIMF64)),
             size: size as i32,
-            origin: ChunkCoord::ZERO,
+            origin: ChunkCoord { x: 0, y: (height / CHUNK_DIMF64).floor() as u32, z: 0},
             chunks: HashMap::with_hasher(BuildHasherDefault::default()),
             chunk_renders: HashMap::with_hasher(BuildHasherDefault::default()),
             chunks_to_load: BinaryHeap::new(),
@@ -60,6 +63,9 @@ impl World {
             render_tx,
             render_rx,
         }
+    }
+    pub fn initial_height(&self) -> f32 {
+        (HALF_WORLD_HEIGHT + ((1. + self.height_noise.get([0., 0.])) * DEVI_WORLD_HEIGHT).ceil()) as f32
     }
     pub fn load_chunk(&mut self, p: &ChunkCoord) {
         let tx = self.chunk_tx.clone();
@@ -106,10 +112,13 @@ impl World {
     }
 
     pub fn queue_chunks(&mut self, distance: i32) -> Result<()> {
-        for x in -distance..distance {
-            for y in i32::max(0, self.origin.y as i32 - distance)..(self.origin.y as i32 + distance) {
-                for z in -distance..distance {
-                    let coord = ChunkCoord::normalize(self.size, self.origin.x as i32 + x, self.origin.y as i32 + y, self.origin.z as i32 + z)?;
+        let x_i = self.origin.x as i32;
+        let y_i = self.origin.y as i32;
+        let z_i = self.origin.z as i32;
+        for x in (x_i-distance)..(x_i+distance) {
+            for y in i32::max(0, y_i - distance)..(y_i + distance) {
+                for z in (z_i-distance)..(z_i+distance) {
+                    let coord = ChunkCoord::normalize(self.size, x, y, z)?;
                     let distance_sq = self.origin.distance_sq(self.size, &coord);
                     self.chunks_to_load.push(Reverse(DistantChunk { distance_sq, chunk: coord.hash() }))
                 }
@@ -128,7 +137,7 @@ impl World {
         let view_planes = Plane::frustrum_planes(proj_view);
         for (u, chunk) in &self.chunk_renders {
             let coord = ChunkCoord::from(*u);
-            let pos = canon_to_local(&coord, &self.origin, self.size);
+            let pos = canon_to_local(&coord, self.size);
             let aabb = AABB {
                 min: pos,
                 max: pos + (Vec3::ONE * CHUNK_DIMF)
@@ -164,10 +173,10 @@ impl World {
     }
 }
 
-fn canon_to_local(coord: &ChunkCoord, origin: &ChunkCoord, size: i32) -> Vec3 {
-    let dx = wrap(coord.x as i32 - origin.x as i32, size);
-    let dz = wrap(coord.z as i32 - origin.z as i32, size);
-    let dy = coord.y as i32 - origin.y as i32;
+fn canon_to_local(coord: &ChunkCoord, size: i32) -> Vec3 {
+    let dx = wrap(coord.x as i32, size);
+    let dz = wrap(coord.z as i32, size);
+    let dy = coord.y as i32;
     Vec3::new(dx as f32 * CHUNK_DIMF,dy as f32 * CHUNK_DIMF, dz as f32 * CHUNK_DIMF)
 }
 

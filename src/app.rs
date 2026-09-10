@@ -128,7 +128,7 @@ impl App {
             let _ = copy_commands.submit()?;
         };
 
-        let camera = Camera::default();
+        let mut camera = Camera::default();
 
         let light = LightingBuffer::new(
             Vec3::new(0.25, 0.25, 0.5),
@@ -137,6 +137,7 @@ impl App {
         );
         let threads = available_parallelism().unwrap();
         let mut world = World::new(0, 32., (threads.get() - 1).max(1));
+        camera.position = Vec3::new(0., world.initial_height() + 2., 0.);
         world.queue_chunks(16)?;
         Ok(App {
             main,

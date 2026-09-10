@@ -56,7 +56,6 @@ pub const CHUNK_DIMF64 : f64 = 16.;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Chunk {
-    pub dirty: bool,
     pub materials: Vec<Material>,
     pub version: u8,
 }
@@ -65,27 +64,21 @@ impl Chunk {
     pub fn new(height_noise: &ToroidNoise, p: &ChunkCoord) -> Chunk {
         let mut materials =
             vec![Material::Air; CHUNK_DIM as usize * CHUNK_DIM as usize * CHUNK_DIM as usize];
-        let mut set = false;
         for x in 0..CHUNK_DIM {
             for y in 0..CHUNK_DIM {
                 for z in 0..CHUNK_DIM {
                     let voxel = Voxel { x, y, z };
                     let mat = sample_material(height_noise, &p, &voxel);
                     materials[voxel.as_usize()] = mat;
-                    if mat != Material::Air {
-                        set = true;
-                    }
                 }
             }
         }
         Chunk {
-            dirty: set,
             materials,
             version: 0,
         }
     }
     pub fn update_voxel(&mut self, p: Voxel, m: Material) {
-        self.dirty = true;
         self.materials[p.as_usize()] = m;
     }
 
@@ -129,7 +122,8 @@ impl Material {
         }
     }
 }
-const HALF_WORLD_HEIGHT: f64 = 8.;
+pub const HALF_WORLD_HEIGHT: f64 = 32.;
+pub const DEVI_WORLD_HEIGHT: f64 = 16.;
 fn sample_material(height_noise: &ToroidNoise, chunk: &ChunkCoord, p: &Voxel) -> Material {
     let x = (CHUNK_DIM as u32 * chunk.x + p.x as u32) as f64;
     let y = (CHUNK_DIM as u32 * chunk.y + p.y as u32) as f64;
@@ -137,7 +131,7 @@ fn sample_material(height_noise: &ToroidNoise, chunk: &ChunkCoord, p: &Voxel) ->
     if p.y == 0 && chunk.y == 0 {
         return Material::Magma;
     }
-    let height = HALF_WORLD_HEIGHT + (height_noise.get([x, z]) * HALF_WORLD_HEIGHT).ceil();
+    let height = HALF_WORLD_HEIGHT + ((1. + height_noise.get([x, z])) * DEVI_WORLD_HEIGHT).ceil();
     if y > height {
         return Material::Air;
     }
@@ -145,11 +139,11 @@ fn sample_material(height_noise: &ToroidNoise, chunk: &ChunkCoord, p: &Voxel) ->
     if y + 0.01 > height || y == height {
         return Material::Grass;
     }
-    if y > 0.75 * height {
+    let n = height_noise.get([x, y, z]) + 1.;
+    if y + (4. * n) > height {
         Material::Dirt
     } else {
-        let n = height_noise.get([x, y, z]);
-        if n < 0.5 {
+        if n / 2. < 0.5 {
             Material::Andesite
         } else {
             Material::Diorite
@@ -166,7 +160,6 @@ pub struct ChunkCoord {
 }
 
 impl ChunkCoord {
-    pub const ZERO: ChunkCoord = ChunkCoord { x: 0, y: 0, z: 0 };
     pub fn hash(&self) -> u64 {
         let x = (self.x as u64) & 0x1FFFFF;
         let y = (self.y as u64) & 0x1FFFFF;
@@ -249,15 +242,6 @@ impl Biome {
         }
     }
 
-    pub fn to_float(self) -> f32 {
-        match self {
-            Arctic => 1.,
-            Desert => 2.,
-            Jungle => 3.,
-            Mystic => 4.,
-            Plain => 5.,
-        }
-    }
     pub const fn color(self) -> Vec3 {
         match self {
             Arctic => Vec3::new(0.85, 0.87, 0.88),

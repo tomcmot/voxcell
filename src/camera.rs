@@ -18,7 +18,7 @@ pub struct Camera {
 impl Default for Camera {
     fn default() -> Self {
         Camera {
-            position: Vec3::new(16., 12., 16.),
+            position: Vec3::new(0., 16., 0.),
             front: -Vec3::Z,
             up: Vec3::Y,
             pitch: 0.,
@@ -40,7 +40,7 @@ impl Camera {
 
     /// SDL3 GPU uses the directx Z convention
     pub fn projection(&self, width: f32, height: f32) -> Mat4 {
-        directx::perspective(self.zoom.to_radians(), width / height, 0.01, 200.)
+        directx::perspective(self.zoom.to_radians(), width / height, 0.01, 1000.)
     }
 
     pub fn rotate(&mut self, x_offset: f32, y_offset: f32) {

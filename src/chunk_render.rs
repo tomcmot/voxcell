@@ -268,7 +268,7 @@ impl ChunkRender {
 
 pub fn generate_mesh(
     chunk: &Chunk,
-    chunkCoord: ChunkCoord,
+    chunk_coord: ChunkCoord,
     biome_noise: &ToroidNoise,
 ) -> Option<Vec<Vertex>> {
     let vertices = chunk
@@ -292,7 +292,7 @@ pub fn generate_mesh(
                     v.x as f32,
                     v.y as f32,
                     v.z as f32,
-                ), top, bottom, side, sample_biome(biome_noise, [chunkCoord.x as f64 * CHUNK_DIMF64 + v.x as f64, chunkCoord.z as f64 * CHUNK_DIMF64 + v.z as f64]));
+                ), top, bottom, side, sample_biome(biome_noise, [chunk_coord.x as f64 * CHUNK_DIMF64 + v.x as f64, chunk_coord.z as f64 * CHUNK_DIMF64 + v.z as f64]));
                     Some(mesh)
                 } else {
                     None
