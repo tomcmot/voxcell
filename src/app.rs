@@ -8,7 +8,7 @@ use sdl3::{
     }, video::Window,
 };
 
-use crate::{camera::Camera, chunk_render::Vertex, shaders::{FRAG_SHADER, VERTEX_SHADER, create_shaders}};
+use crate::{camera::Camera, chunk_render::Vertex, gpu_mem::Arena, shaders::{FRAG_SHADER, VERTEX_SHADER, create_shaders}};
 use crate::{
     gpu_mem::upload_data,
     world::{World},
@@ -61,6 +61,7 @@ pub struct App {
     block_texture: Texture<'static>,
     light_ramp: Texture<'static>,
     mask_texture: Texture<'static>,
+    arena: Arena<Vertex>,
 }
 
 impl App {
@@ -139,6 +140,7 @@ impl App {
         let mut world = World::new(0, 32., (threads.get() - 1).max(1));
         camera.position = Vec3::new(0., world.initial_height() + 2., 0.);
         world.queue_chunks(16)?;
+        let arena = Arena::new(device, 0xFFFFFF)?;
         Ok(App {
             main,
             world,
@@ -149,13 +151,14 @@ impl App {
             light_ramp,
             index_buffer,
             mask_texture,
+            arena,
         })
     }
 
     pub fn generate_world(&mut self, device: &Device, copy_pass: &CopyPass) -> Result<()> {
         self.world.load_chunks();
         self.world.poll_chunks();
-        self.world.poll_renders(device, copy_pass)
+        self.world.poll_renders(device, copy_pass, &mut self.arena)
     }
     pub fn render(
         &self,
@@ -188,7 +191,7 @@ impl App {
         cmdbuffer.push_fragment_uniform_data(0, &self.light);
         render_pass.bind_index_buffer(&index_binding, IndexElementSize::_16BIT);
         render_pass.bind_fragment_samplers(0, &sampler_bindings);
-        self.world.render(cmdbuffer, render_pass, proj_view);
+        self.world.render(cmdbuffer, render_pass, &self.arena, proj_view);
     }
 }
 

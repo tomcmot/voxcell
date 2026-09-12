@@ -1,4 +1,4 @@
-use anyhow::{Result};
+use anyhow::{Result, anyhow};
 use glam::{Mat4, Vec3};
 use nohash_hasher::NoHashHasher;
 use noise::NoiseFn;
@@ -8,7 +8,7 @@ use sdl3::gpu::{
 };
 use std::{cmp::{Ordering, Reverse}, collections::{BinaryHeap, HashMap}, hash::BuildHasherDefault, sync::{Arc, mpsc}};
 
-use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord, DEVI_WORLD_HEIGHT, HALF_WORLD_HEIGHT}, chunk_render::{ChunkRender, Vertex, generate_mesh}, toroid::ToroidNoise};
+use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord, DEVI_WORLD_HEIGHT, HALF_WORLD_HEIGHT}, chunk_render::{ChunkRender, Vertex, generate_mesh}, gpu_mem::{Arena, Handle}, toroid::ToroidNoise};
 
 #[derive(Debug, Eq, PartialEq)]
 struct DistantChunk {
@@ -34,7 +34,7 @@ pub struct World {
     size: i32,
     pub origin: ChunkCoord, // chunk the player is currently considered inside of
     chunks: HashMap<u64, Arc<Chunk>, BuildHasherDefault<NoHashHasher<u64>>>,
-    chunk_renders: HashMap<u64, ChunkRender, BuildHasherDefault<NoHashHasher<u64>>>,
+    chunk_renders: HashMap<u64, Handle, BuildHasherDefault<NoHashHasher<u64>>>,
     chunks_to_load: BinaryHeap<Reverse<DistantChunk>>,
     pool: ThreadPool,
     chunk_tx: mpsc::Sender<(u64, Chunk)>,
@@ -94,10 +94,11 @@ impl World {
         }
     }
 
-    pub fn poll_renders(&mut self, device: &Device, copy_pass: &CopyPass) -> Result<()> {
+    pub fn poll_renders(&mut self, device: &Device, copy_pass: &CopyPass, arena: &mut Arena<Vertex>) -> Result<()> {
         while let Ok((hash, vertices)) = self.render_rx.try_recv() {
-            let render = ChunkRender::upload(device, copy_pass, &vertices)?;
-            self.chunk_renders.entry(hash).or_insert(render);
+            let mut handle = arena.allocate(device, vertices.len() as u32)?;
+            arena.upload(device, copy_pass, &mut handle, &vertices)?;
+            self.chunk_renders.entry(hash).or_insert(handle);
         }
         Ok(())
     }
@@ -133,9 +134,9 @@ impl World {
         self.origin = o;
     }
 
-    pub fn render(&self, command_buffer: &CommandBuffer, render_pass: &RenderPass, proj_view: Mat4) {
+    pub fn render(&self, command_buffer: &CommandBuffer, render_pass: &RenderPass, arena: &Arena<Vertex>, proj_view: Mat4) {
         let view_planes = Plane::frustrum_planes(proj_view);
-        for (u, chunk) in &self.chunk_renders {
+        for (u, handle) in &self.chunk_renders {
             let coord = ChunkCoord::from(*u);
             let pos = canon_to_local(&coord, self.size);
             let aabb = AABB {
@@ -144,11 +145,11 @@ impl World {
             };
             if aabb.intersects_frustrum(&view_planes) {
                 let binding = BufferBinding::default()
-                        .with_buffer(&chunk.buffer)
-                        .with_offset(0);
+                        .with_buffer(arena.get_buffer(handle))
+                        .with_offset(handle.offset * size_of::<Vertex>() as u32);
                 command_buffer.push_vertex_uniform_data(1, &pos);
                 render_pass.bind_vertex_buffers(0, &[binding]);
-                render_pass.draw_indexed_primitives(chunk.indices as u32, 1, 0, 0, 0);
+                render_pass.draw_indexed_primitives(handle.entries / 4 * 6, 1, 0, 0, 0);
             }
         }
     }
