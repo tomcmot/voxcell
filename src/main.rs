@@ -83,7 +83,7 @@ fn main() -> Result<()> {
                 _ => {}
             }
         }
-        keyboard_event_handler(&event_pump, &mut app.camera, delta);
+        app.keyboard_event_handler(&event_pump, delta);
         let mut cmdbuffer = device.acquire_command_buffer()?;
         {
             let copy_pass = device.begin_copy_pass(&cmdbuffer)?;
@@ -117,35 +117,9 @@ fn main() -> Result<()> {
             },
         );
         let _ = cmdbuffer.submit()?;
+        app.post_render();
     }
     Ok(())
-}
-
-fn keyboard_event_handler(event_pump: &sdl3::EventPump, camera: &mut Camera, delta: f32) {
-    let keyboard_state = sdl3::keyboard::KeyboardState::new(event_pump);
-    let camera_motion = Vec2::new(
-        if keyboard_state.is_scancode_pressed(Scancode::W) {
-            1.
-        } else if keyboard_state.is_scancode_pressed(Scancode::S) {
-            -1.
-        } else {
-            0.
-        },
-        if keyboard_state.is_scancode_pressed(Scancode::D) {
-            1.
-        } else if keyboard_state.is_scancode_pressed(Scancode::A) {
-            -1.
-        } else {
-            0.
-        },
-    )
-    .normalize_or_zero()
-        * 10.;
-    camera.move_to(
-        camera.position
-            + (camera.front * camera_motion.x * delta)
-            + (camera.front.cross(camera.up) * camera_motion.y * delta),
-    );
 }
 
 fn create_depth_texture(device: &Device) -> Result<(Texture<'static>, DepthStencilTargetInfo)> {

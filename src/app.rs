@@ -1,11 +1,11 @@
 use std::thread::available_parallelism;
 
 use anyhow::Result;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use sdl3::{
     gpu::{
         BlendFactor, BlendOp, Buffer, BufferBinding, BufferUsageFlags, ColorTargetBlendState, ColorTargetDescription, CommandBuffer, CompareOp, CopyPass, DepthStencilState, Device, Filter, GraphicsPipeline, GraphicsPipelineTargetInfo, IndexElementSize, PrimitiveType, RenderPass, SampleCount, Sampler, SamplerAddressMode, SamplerCreateInfo, SamplerMipmapMode, Texture, TextureCreateInfo, TextureFormat, TextureRegion, TextureSamplerBinding, TextureTransferInfo, TextureType, TextureUsage, TransferBufferUsage, VertexInputState,
-    }, video::Window,
+    }, keyboard::Scancode, video::Window,
 };
 
 use crate::{camera::Camera, chunk_render::Vertex, gpu_mem::Arena, shaders::{FRAG_SHADER, VERTEX_SHADER, create_shaders}};
@@ -193,6 +193,37 @@ impl App {
         render_pass.bind_fragment_samplers(0, &sampler_bindings);
         self.world.render(cmdbuffer, render_pass, &self.arena, proj_view);
     }
+    
+    pub fn post_render(&mut self) {
+        self.world.free_chunks(&mut self.arena);
+    }
+
+    pub fn keyboard_event_handler(&mut self, event_pump: &sdl3::EventPump, delta: f32) {
+    let keyboard_state = sdl3::keyboard::KeyboardState::new(event_pump);
+    let camera_motion = Vec2::new(
+        if keyboard_state.is_scancode_pressed(Scancode::W) {
+            1.
+        } else if keyboard_state.is_scancode_pressed(Scancode::S) {
+            -1.
+        } else {
+            0.
+        },
+        if keyboard_state.is_scancode_pressed(Scancode::D) {
+            1.
+        } else if keyboard_state.is_scancode_pressed(Scancode::A) {
+            -1.
+        } else {
+            0.
+        },
+    )
+    .normalize_or_zero()
+        * 10.;
+    self.camera.move_to(
+        self.camera.position
+            + (self.camera.front * camera_motion.x * delta)
+            + (self.camera.front.cross(self.camera.up) * camera_motion.y * delta),
+    );
+}
 }
 
 fn upload_texture(

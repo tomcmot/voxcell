@@ -245,27 +245,6 @@ impl Direction {
     ];
 }
 
-
-pub struct ChunkRender {
-    pub indices: usize,
-    pub buffer: Buffer,
-}
-
-impl ChunkRender {
-    pub fn upload(device: &Device, copy_pass: &CopyPass, vertices:&Vec<Vertex>) -> Result<Self> {
-        let buffer = device
-            .create_buffer()
-            .with_usage(BufferUsageFlags::VERTEX)
-            .with_size((vertices.len() * size_of::<Vertex>()) as u32)
-            .build()?;
-        upload_data(device, copy_pass, &buffer, vertices)?;
-        Ok(ChunkRender {
-            indices: vertices.len() / 4 * 6,
-            buffer,
-        })
-    }
-}
-
 pub fn generate_mesh(
     chunk: &Chunk,
     chunk_coord: ChunkCoord,

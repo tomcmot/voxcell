@@ -1,4 +1,4 @@
-use anyhow::{Result, anyhow};
+use anyhow::{Result};
 use glam::{Mat4, Vec3};
 use nohash_hasher::NoHashHasher;
 use noise::NoiseFn;
@@ -8,7 +8,7 @@ use sdl3::gpu::{
 };
 use std::{cmp::{Ordering, Reverse}, collections::{BinaryHeap, HashMap}, hash::BuildHasherDefault, sync::{Arc, mpsc}};
 
-use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord, DEVI_WORLD_HEIGHT, HALF_WORLD_HEIGHT}, chunk_render::{ChunkRender, Vertex, generate_mesh}, gpu_mem::{Arena, Handle}, toroid::ToroidNoise};
+use crate::{aabb::{AABB, Plane}, chunk::{CHUNK_DIM, CHUNK_DIMF, CHUNK_DIMF64, Chunk, ChunkCoord, DEVI_WORLD_HEIGHT, HALF_WORLD_HEIGHT}, chunk_render::{Vertex, generate_mesh}, gpu_mem::{Arena, Handle}, toroid::ToroidNoise};
 
 #[derive(Debug, Eq, PartialEq)]
 struct DistantChunk {
@@ -36,6 +36,8 @@ pub struct World {
     chunks: HashMap<u64, Arc<Chunk>, BuildHasherDefault<NoHashHasher<u64>>>,
     chunk_renders: HashMap<u64, Handle, BuildHasherDefault<NoHashHasher<u64>>>,
     chunks_to_load: BinaryHeap<Reverse<DistantChunk>>,
+    chunks_in_flight: Vec<u64>,
+    chunks_to_free: Vec<Handle>,
     pool: ThreadPool,
     chunk_tx: mpsc::Sender<(u64, Chunk)>,
     chunk_rx: mpsc::Receiver<(u64, Chunk)>,
@@ -57,11 +59,13 @@ impl World {
             chunks: HashMap::with_hasher(BuildHasherDefault::default()),
             chunk_renders: HashMap::with_hasher(BuildHasherDefault::default()),
             chunks_to_load: BinaryHeap::new(),
+            chunks_to_free: vec![],
             pool: ThreadPoolBuilder::new().num_threads(threads).build().unwrap(),
             chunk_tx,
             chunk_rx,
             render_tx,
             render_rx,
+            chunks_in_flight: vec![],
         }
     }
     pub fn initial_height(&self) -> f32 {
@@ -71,6 +75,7 @@ impl World {
         let tx = self.chunk_tx.clone();
         let height_noise = self.height_noise.clone();
         let p = *p;
+        self.chunks_in_flight.push(p.hash());
         self.pool.spawn(move || {
             let chunk = Chunk::new(&height_noise, &p);
             let _ = tx.send((p.hash(), chunk));
@@ -99,6 +104,7 @@ impl World {
             let mut handle = arena.allocate(device, vertices.len() as u32)?;
             arena.upload(device, copy_pass, &mut handle, &vertices)?;
             self.chunk_renders.entry(hash).or_insert(handle);
+            self.chunks_in_flight.retain(|p| *p != hash);
         }
         Ok(())
     }
@@ -128,9 +134,26 @@ impl World {
         Ok(())
     }
 
+    pub fn free_chunks(&mut self, arena: &mut Arena<Vertex>) {
+        // todo fence
+        while let Some(h) = self.chunks_to_free.pop() {
+            arena.free(h);
+        }
+    }
+
+    fn queue_delta_chunks(&mut self, old: ChunkCoord, moved: ChunkCoord) {
+
+    }
+
     pub fn update_origin(&mut self, o: ChunkCoord) {
         self.chunks
             .retain(|&k, _| ChunkCoord::from(k).distance_sq(self.size, &o) < 32*32);
+        self.chunks_to_free = self.chunk_renders
+            .extract_if(|&k, _| ChunkCoord::from(k).distance_sq(self.size, &o) < 32*32)
+            .map(|(_,h)| { h})
+            .collect();
+        self.chunks_to_load.retain(|p| ChunkCoord::from(p.0.chunk).distance_sq(self.size, &o) < 32 * 32);
+        self.chunks_in_flight.retain(|p| ChunkCoord::from(*p).distance_sq(self.size, &o) < 32 * 32);
         self.origin = o;
     }
 
