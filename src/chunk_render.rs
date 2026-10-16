@@ -1,9 +1,8 @@
-use anyhow::Result;
 use glam::Vec3;
 use noise::NoiseFn;
-use sdl3::gpu::{Buffer, BufferUsageFlags, CopyPass, Device, VertexAttribute, VertexBufferDescription, VertexElementFormat};
+use sdl3::gpu::{VertexAttribute, VertexBufferDescription, VertexElementFormat};
 
-use crate::{chunk::{Biome, CHUNK_DIMF64, Chunk, ChunkCoord, Material, Voxel}, gpu_mem::upload_data, toroid::ToroidNoise};
+use crate::{chunk::{Biome, CHUNK_DIMF64, Chunk, ChunkCoord, Material, Voxel}, toroid::ToroidNoise};
 
 
 #[repr(C)]

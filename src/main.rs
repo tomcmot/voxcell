@@ -1,13 +1,11 @@
 use anyhow::Result;
-use glam::{ Vec2,
-};
 use sdl3::{
     event::Event,
     gpu::{
         ColorTargetInfo, DepthStencilTargetInfo, Device, LoadOp, ShaderFormat, 
         StoreOp, Texture, TextureCreateInfo, TextureFormat, TextureType, TextureUsage,
     },
-    keyboard::{Keycode, Scancode},
+    keyboard::{Keycode},
     pixels::Color,
     sys::timer::SDL_GetTicksNS,
 };
@@ -25,7 +23,6 @@ mod toroid;
 
 use app::App;
 
-use crate::camera::Camera;
 
 // todo these constants should be swapped to be queried at runtime
 const SHADER_PATH: &'static str = "assets/";
